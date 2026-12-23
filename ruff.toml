@@ -1,0 +1,7 @@
+[lint]
+# Style errors, real bugs, import order, common mistakes, outdated syntax.
+select = ["E", "F", "I", "B", "UP"]
+
+[lint.per-file-ignores]
+# The tests must set DATABASE_URL before importing the app.
+"tests/*" = ["E402"]
