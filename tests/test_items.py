@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from app.db import Item, Session
 from app.main import app
 
-RICE = {"name": "Rice", "section": "Dry groceries", "unit": "kg"}
+RICE = {"name": "Rice", "section": "Rice and flours", "unit": "kg", "quantity": 5}
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -35,11 +35,14 @@ def test_health(client):
 def test_add_and_list(client):
     created = client.post("/api/items", json=RICE)
     assert created.status_code == 201
-    assert client.get("/api/items").json() == [{"id": created.json()["id"], **RICE}]
+    assert client.get("/api/items").json() == [
+        {"id": created.json()["id"], **RICE, "last_added": 5}
+    ]
 
 
 @pytest.mark.parametrize(
-    "change", [{"name": "   "}, {"section": "Toys"}, {"unit": "bags"}]
+    "change",
+    [{"name": "   "}, {"section": "Toys"}, {"unit": "bags"}, {"quantity": -1}],
 )
 def test_invalid_item_is_refused(client, change):
     assert client.post("/api/items", json={**RICE, **change}).status_code == 422
@@ -67,6 +70,34 @@ def test_edit_to_existing_name_is_refused(client):
     assert response.status_code == 409
 
 
+def stock(response):
+    assert response.status_code == 200
+    return response.json()["quantity"], response.json()["last_added"]
+
+
+def test_purchases_add_to_the_stock(client):
+    item_id = client.post("/api/items", json=RICE).json()["id"]
+    url = f"/api/items/{item_id}/purchases"
+    assert stock(client.post(url, json={"quantity": 0.1})) == (5.1, 0.1)
+    assert stock(client.post(url, json={"quantity": 0.2})) == (5.3, 0.2)
+
+
+@pytest.mark.parametrize("quantity", [0, -2, "lots", None])
+def test_invalid_purchase_is_refused(client, quantity):
+    item_id = client.post("/api/items", json=RICE).json()["id"]
+    url = f"/api/items/{item_id}/purchases"
+    assert client.post(url, json={"quantity": quantity}).status_code == 422
+    assert client.get("/api/items").json()[0]["quantity"] == 5
+
+
+def test_edit_changes_the_stock_only_when_the_quantity_changes(client):
+    url = f"/api/items/{client.post('/api/items', json=RICE).json()['id']}"
+    without = {key: RICE[key] for key in ("name", "section", "unit")}
+    assert stock(client.put(url, json=without)) == (5, 5)
+    assert stock(client.put(url, json=RICE)) == (5, 5)
+    assert stock(client.put(url, json={**RICE, "quantity": 3})) == (3, 0)
+
+
 def test_delete(client):
     item_id = client.post("/api/items", json=RICE).json()["id"]
     assert client.delete(f"/api/items/{item_id}").status_code == 204
@@ -76,3 +107,5 @@ def test_delete(client):
 def test_missing_item_is_404(client):
     assert client.put("/api/items/999", json=RICE).status_code == 404
     assert client.delete("/api/items/999").status_code == 404
+    purchase = client.post("/api/items/999/purchases", json={"quantity": 1})
+    assert purchase.status_code == 404

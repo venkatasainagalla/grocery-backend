@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import String, create_engine
+from sqlalchemy import Float, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./grocery.db")
@@ -21,3 +21,6 @@ class Item(Base):
     name: Mapped[str] = mapped_column(String(100, collation="NOCASE"), unique=True)
     section: Mapped[str] = mapped_column(String(50))
     unit: Mapped[str] = mapped_column(String(10))
+    # Everything at home now, including last_added, the latest purchase.
+    quantity: Mapped[float] = mapped_column(Float, server_default="0")
+    last_added: Mapped[float] = mapped_column(Float, server_default="0")

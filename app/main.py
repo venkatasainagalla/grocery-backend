@@ -1,8 +1,8 @@
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
@@ -16,19 +16,28 @@ class ItemIn(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
     ]
     section: Literal[
-        "Dry groceries",
+        "Rice and flours",
+        "Dals and pulses",
+        "Spices",
         "Oils and liquids",
+        "Dry groceries",
         "Produce",
-        "Meat and fish",
         "Dairy and eggs",
+        "Meat and fish",
     ]
     unit: Literal["kg", "g", "L", "ml", "pieces"]
+    quantity: Annotated[float, Field(ge=0, le=100_000)] = 0
 
 
 class ItemOut(ItemIn):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    last_added: float
+
+
+class PurchaseIn(BaseModel):
+    quantity: Annotated[float, Field(ge=0.001, le=100_000)]
 
 
 def get_db():
@@ -73,13 +82,26 @@ def list_items(db: Db):
 
 @app.post("/api/items", response_model=ItemOut, status_code=201)
 def add_item(data: ItemIn, db: Db):
-    return save(db, Item(**data.model_dump()))
+    return save(db, Item(**data.model_dump(), last_added=data.quantity))
 
 
 @app.put("/api/items/{item_id}", response_model=ItemOut)
 def edit_item(data: ItemIn, item: FoundItem, db: Db):
-    for field, value in data.model_dump().items():
+    # Leaving the quantity out keeps the stock as it is.
+    fields = data.model_dump(exclude_unset=True)
+    # A corrected total is no longer "old plus the last purchase".
+    if fields.get("quantity", item.quantity) != item.quantity:
+        item.last_added = 0
+    for field, value in fields.items():
         setattr(item, field, value)
+    return save(db, item)
+
+
+@app.post("/api/items/{item_id}/purchases", response_model=ItemOut)
+def add_purchase(data: PurchaseIn, item: FoundItem, db: Db):
+    # The database does the sum, so two people adding at once both count.
+    item.quantity = func.round(Item.quantity + data.quantity, 3)
+    item.last_added = data.quantity
     return save(db, item)
 
 
