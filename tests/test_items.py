@@ -40,6 +40,13 @@ def test_add_and_list(client):
     ]
 
 
+def test_filter_by_max_quantity(client):
+    client.post("/api/items", json=RICE)
+    client.post("/api/items", json={**RICE, "name": "Poha", "quantity": 1})
+    names = [i["name"] for i in client.get("/api/items?max_quantity=1").json()]
+    assert names == ["Poha"]
+
+
 @pytest.mark.parametrize(
     "change",
     [{"name": "   "}, {"section": "Toys"}, {"unit": "bags"}, {"quantity": -1}],

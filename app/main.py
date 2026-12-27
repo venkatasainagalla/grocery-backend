@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -76,8 +76,11 @@ def health(db: Db):
 
 
 @app.get("/api/items", response_model=list[ItemOut])
-def list_items(db: Db):
-    return db.scalars(select(Item).order_by(Item.name)).all()
+def list_items(db: Db, max_quantity: Annotated[float | None, Query(ge=0)] = None):
+    query = select(Item).order_by(Item.name)
+    if max_quantity:
+        query = query.where(Item.quantity <= max_quantity)
+    return db.scalars(query).all()
 
 
 @app.post("/api/items", response_model=ItemOut, status_code=201)
